@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { getLostPets, searchByImage } from "@/lib/api";
+import { useState, useRef, useEffect } from "react";
+import { getLostPets, streamValidateImage, type ValidationResult } from "@/lib/api";
 import { PetResultCard, type PetResult } from "./PetResultCard";
 
 type SearchTab = "text" | "image";
+type ValidationState = "idle" | "analyzing" | "valid" | "invalid" | "error";
 
 export function SearchCard() {
   const [activeTab, setActiveTab] = useState<SearchTab>("text");
@@ -14,6 +15,13 @@ export function SearchCard() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Estado de validación streaming
+  const [validationState, setValidationState] = useState<ValidationState>("idle");
+  const [detectedSpecies, setDetectedSpecies] = useState<string>("");
+  const [aiDescription, setAiDescription] = useState<string>("");
+  const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
+  const streamControllerRef = useRef<AbortController | null>(null);
 
   async function handleTextSearch(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -44,18 +52,49 @@ export function SearchCard() {
     }
   }
 
-  async function handleImageUpload(file: File) {
+  // Cancelar stream anterior si el usuario cambia de imagen
+  useEffect(() => {
+    return () => {
+      streamControllerRef.current?.abort();
+    };
+  }, []);
+
+  function resetValidation() {
+    streamControllerRef.current?.abort();
+    setValidationState("idle");
+    setDetectedSpecies("");
+    setAiDescription("");
+    setValidationResult(null);
+  }
+
+  function handleImageUpload(file: File) {
+    resetValidation();
     setSelectedFile(file);
-    setIsLoading(true);
-    try {
-      const data = await searchByImage(file);
-      const pets: PetResult[] = Array.isArray(data) ? data : data.data ?? data.matches ?? [];
-      setResults(pets);
-    } catch {
-      setResults([]);
-    } finally {
-      setIsLoading(false);
-    }
+    setResults([]);
+    setValidationState("analyzing");
+    setAiDescription("");
+
+    streamControllerRef.current = streamValidateImage(
+      file,
+      (species) => {
+        setDetectedSpecies(species);
+        if (species === "other") {
+          setValidationState("invalid");
+          streamControllerRef.current?.abort();
+        }
+      },
+      (chunk) => {
+        setAiDescription((prev) => prev + chunk);
+      },
+      (result) => {
+        setValidationResult(result);
+        setValidationState(result.valid ? "valid" : "invalid");
+      },
+      (reason) => {
+        console.error("[validate]", reason);
+        setValidationState("error");
+      }
+    );
   }
 
   function handleDrop(e: React.DragEvent<HTMLDivElement>) {
@@ -158,6 +197,10 @@ export function SearchCard() {
               className={`border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-all ${
                 isDragOver
                   ? "border-primary bg-primary/5"
+                  : validationState === "valid"
+                  ? "border-green-500 bg-green-50"
+                  : validationState === "invalid"
+                  ? "border-red-400 bg-red-50"
                   : "border-outline-variant hover:border-primary/50"
               }`}
             >
@@ -178,16 +221,77 @@ export function SearchCard() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={handleFileChange}
                 className="hidden"
               />
             </div>
+
+            {/* Feedback de validación IA en tiempo real */}
+            {validationState !== "idle" && (
+              <div className="mt-4 rounded-2xl border border-outline-variant/20 bg-surface-container-low p-4 space-y-3">
+                {/* Estado de especie */}
+                {validationState === "analyzing" && !detectedSpecies && (
+                  <div className="flex items-center gap-3 text-on-surface-variant">
+                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent flex-shrink-0" />
+                    <span className="text-sm font-semibold">Analizando imagen con IA...</span>
+                  </div>
+                )}
+
+                {detectedSpecies && detectedSpecies !== "other" && (
+                  <div className="flex items-center gap-2 text-green-700">
+                    <span className="material-symbols-outlined text-sm">check_circle</span>
+                    <span className="text-sm font-bold">
+                      {detectedSpecies === "dog" ? "Perro detectado" : "Gato detectado"}
+                      {validationResult?.breed && validationResult.breed !== "unknown"
+                        ? ` — ${validationResult.breed}`
+                        : ""}
+                    </span>
+                  </div>
+                )}
+
+                {(detectedSpecies === "other" || validationState === "invalid") && (
+                  <div className="flex items-center gap-2 text-red-600">
+                    <span className="material-symbols-outlined text-sm">cancel</span>
+                    <span className="text-sm font-bold">
+                      No se detectó un perro o gato en la imagen
+                    </span>
+                  </div>
+                )}
+
+                {validationState === "error" && (
+                  <div className="flex items-center gap-2 text-orange-600">
+                    <span className="material-symbols-outlined text-sm">warning</span>
+                    <span className="text-sm font-bold">
+                      No se pudo analizar la imagen — podés subir igual
+                    </span>
+                  </div>
+                )}
+
+                {/* Descripción en tiempo real — typewriter */}
+                {aiDescription && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-on-surface-variant/60">
+                      Descripción IA
+                    </p>
+                    <p className="text-sm text-on-surface leading-relaxed">
+                      {aiDescription}
+                      {validationState === "analyzing" && (
+                        <span className="inline-block w-0.5 h-3.5 bg-primary ml-0.5 animate-pulse" />
+                      )}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Botón de búsqueda — habilitado solo si imagen válida */}
             <button
-              onClick={() => fileInputRef.current?.click()}
-              className="mt-6 w-full bg-primary-container text-on-primary px-10 py-5 rounded-2xl text-lg font-bold hover:shadow-lg hover:shadow-primary/20 active:scale-95 transition-all duration-200"
+              disabled={validationState === "invalid" || validationState === "analyzing"}
+              onClick={() => selectedFile && handleImageUpload(selectedFile)}
+              className="mt-4 w-full bg-primary-container text-on-primary px-10 py-5 rounded-2xl text-lg font-bold hover:shadow-lg hover:shadow-primary/20 active:scale-95 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Subir imagen
+              {validationState === "analyzing" ? "Analizando..." : "Buscar mascota"}
             </button>
 
             {/* IA hint */}
