@@ -5,9 +5,9 @@ import { checkImageQuality, processForUpload } from "../services/image.service.j
 import { uploadImage, generateImageKey } from "../services/storage.service.js";
 import { analyzeAndSaveFeatures } from "../services/ai.service.js";
 import { calculateMatches } from "../services/matching.service.js";
+import type { CreateLostPetInput } from "../schemas/index.js";
 
-export async function createLostPet(c: Context) {
-  const data = c.req.valid("form" as never) as any;
+export async function createLostPet(c: Context, data: CreateLostPetInput) {
 
   // 1. Quality check
   const buffer = Buffer.from(await data.image.arrayBuffer());

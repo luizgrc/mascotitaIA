@@ -4,9 +4,9 @@ import { checkImageQuality, processForUpload } from "../services/image.service.j
 import { uploadImage, generateImageKey } from "../services/storage.service.js";
 import { analyzeAndSaveFeatures } from "../services/ai.service.js";
 import { calculateMatchesForSighting } from "../services/matching.service.js";
+import type { CreateSightingInput } from "../schemas/index.js";
 
-export async function createSighting(c: Context) {
-  const data = c.req.valid("form" as never) as any;
+export async function createSighting(c: Context, data: CreateSightingInput) {
 
   // 1. Quality check
   const buffer = Buffer.from(await data.image.arrayBuffer());

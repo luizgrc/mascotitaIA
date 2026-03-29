@@ -9,6 +9,7 @@ import {
   secureHeadersMiddleware,
   corsMiddleware,
   bodyLimitMiddleware,
+  generalLimiter,
 } from "./src/middleware/index";
 
 const app = new Hono();
@@ -17,6 +18,7 @@ const app = new Hono();
 app.use("*", loggerMiddleware);
 app.use("*", secureHeadersMiddleware);
 app.use("*", corsMiddleware);
+app.use("/api/*", generalLimiter);
 app.use("/api/*", bodyLimitMiddleware);
 
 // Error handler global
