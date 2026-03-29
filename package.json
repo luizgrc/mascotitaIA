@@ -1,0 +1,12 @@
+{
+  "name": "mascotita-ia",
+  "private": true,
+  "workspaces": ["backend", "frontend"],
+  "scripts": {
+    "front": "cd frontend && bun run dev",
+    "back": "cd backend && bun run dev",
+    "dev": "concurrently \"npm run back\" \"npm run front\"",
+    "dev:front": "cd frontend && bun run dev",
+    "dev:back": "cd backend && bun run dev"
+  }
+}

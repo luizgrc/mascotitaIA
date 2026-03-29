@@ -1,0 +1,174 @@
+import { db } from "../db/connection.js";
+import type { Match } from "../types/index.js";
+
+interface MatchScore {
+  sighting_id: number;
+  score: number;
+  breakdown: {
+    species: number;
+    breed: number;
+    color: number;
+    size: number;
+  };
+}
+
+// Calcula matches para una mascota perdida contra todos los avistamientos
+export async function calculateMatches(lostPetId: number): Promise<void> {
+  // Traer la mascota perdida con sus features de IA
+  const [lostPets] = await db.query<any[]>(
+    `SELECT lp.*, af.ai_species, af.ai_breed, af.ai_colors, af.ai_size
+     FROM lost_pets lp
+     LEFT JOIN ai_features af ON af.entity_type = 'lost_pet' AND af.entity_id = lp.id
+     WHERE lp.id = ? AND lp.status = 'active'`,
+    [lostPetId]
+  );
+
+  if (!lostPets.length) return;
+  const pet = lostPets[0];
+
+  // Traer avistamientos activos (últimos 30 días) con sus features
+  const [sightings] = await db.query<any[]>(
+    `SELECT s.*, af.ai_species, af.ai_breed, af.ai_colors, af.ai_size
+     FROM sightings s
+     LEFT JOIN ai_features af ON af.entity_type = 'sighting' AND af.entity_id = s.id
+     WHERE s.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)`
+  );
+
+  const scores: MatchScore[] = [];
+
+  for (const sighting of sightings) {
+    const score = computeScore(pet, sighting);
+    if (score.score >= 40) {
+      scores.push({ sighting_id: sighting.id, ...score });
+    }
+  }
+
+  if (!scores.length) return;
+
+  // Insertar matches (ignorar duplicados)
+  const values = scores.map((s) => [
+    lostPetId,
+    s.sighting_id,
+    s.score,
+    JSON.stringify(s.breakdown),
+  ]);
+
+  await db.query(
+    `INSERT IGNORE INTO matches (lost_pet_id, sighting_id, score, score_breakdown)
+     VALUES ?`,
+    [values]
+  );
+}
+
+function computeScore(
+  pet: any,
+  sighting: any
+): Omit<MatchScore, "sighting_id"> {
+  const breakdown = { species: 0, breed: 0, color: 0, size: 0 };
+
+  // Especie: peso 40 — si no coincide, score 0 directamente
+  const petSpecies = pet.ai_species ?? pet.species;
+  const sightSpecies = sighting.ai_species ?? sighting.species;
+  if (petSpecies === sightSpecies) {
+    breakdown.species = 40;
+  } else {
+    return { score: 0, breakdown };
+  }
+
+  // Raza: peso 20
+  const petBreed = (pet.ai_breed ?? pet.breed ?? "").toLowerCase();
+  const sightBreed = (sighting.ai_breed ?? sighting.breed ?? "").toLowerCase();
+  if (petBreed && sightBreed && petBreed !== "unknown" && sightBreed !== "unknown") {
+    breakdown.breed = petBreed === sightBreed ? 20 : 0;
+  } else {
+    breakdown.breed = 5; // sin info suficiente → puntaje neutro
+  }
+
+  // Color: peso 25
+  const petColors: string[] = parseColors(pet.ai_colors ?? pet.color_primary);
+  const sightColors: string[] = parseColors(sighting.ai_colors ?? sighting.color_primary);
+  const colorMatch = petColors.some((c) => sightColors.includes(c));
+  breakdown.color = colorMatch ? 25 : 0;
+
+  // Tamaño: peso 15
+  const petSize = pet.ai_size ?? pet.size;
+  const sightSize = sighting.ai_size ?? sighting.size;
+  breakdown.size = petSize === sightSize ? 15 : 0;
+
+  const score = breakdown.species + breakdown.breed + breakdown.color + breakdown.size;
+  return { score, breakdown };
+}
+
+function parseColors(raw: any): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map((c: string) => c.toLowerCase());
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map((c: string) => c.toLowerCase()) : [raw.toLowerCase()];
+    } catch {
+      return [raw.toLowerCase()];
+    }
+  }
+  return [];
+}
+
+// Calcula matches para un avistamiento contra todas las mascotas perdidas activas
+// 2 queries totales — sin importar cuántas mascotas haya
+export async function calculateMatchesForSighting(sightingId: number): Promise<void> {
+  const [sightings] = await db.query<any[]>(
+    `SELECT s.*, af.ai_species, af.ai_breed, af.ai_colors, af.ai_size
+     FROM sightings s
+     LEFT JOIN ai_features af ON af.entity_type = 'sighting' AND af.entity_id = s.id
+     WHERE s.id = ?`,
+    [sightingId]
+  );
+
+  if (!sightings.length) return;
+  const sighting = sightings[0];
+
+  const [lostPets] = await db.query<any[]>(
+    `SELECT lp.*, af.ai_species, af.ai_breed, af.ai_colors, af.ai_size
+     FROM lost_pets lp
+     LEFT JOIN ai_features af ON af.entity_type = 'lost_pet' AND af.entity_id = lp.id
+     WHERE lp.status = 'active'`
+  );
+
+  const scores: Array<{ lost_pet_id: number; score: number; breakdown: object }> = [];
+
+  for (const pet of lostPets) {
+    const result = computeScore(pet, sighting);
+    if (result.score >= 40) {
+      scores.push({ lost_pet_id: pet.id, ...result });
+    }
+  }
+
+  if (!scores.length) return;
+
+  const values = scores.map((s) => [
+    s.lost_pet_id,
+    sightingId,
+    s.score,
+    JSON.stringify(s.breakdown),
+  ]);
+
+  await db.query(
+    `INSERT IGNORE INTO matches (lost_pet_id, sighting_id, score, score_breakdown)
+     VALUES ?`,
+    [values]
+  );
+}
+
+export async function getMatchesForLostPet(lostPetId: number): Promise<any[]> {
+  const [rows] = await db.query<any[]>(
+    `SELECT m.*,
+            s.seen_area, s.seen_lat, s.seen_lng, s.image_url as sighting_image,
+            s.reporter_name, s.reporter_phone, s.created_at as sighting_date
+     FROM matches m
+     JOIN sightings s ON s.id = m.sighting_id
+     WHERE m.lost_pet_id = ?
+     ORDER BY m.score DESC`,
+    [lostPetId]
+  );
+  return rows;
+}
