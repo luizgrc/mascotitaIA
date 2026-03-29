@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { createSighting, getSightings } from "../controllers/sightings.controller.js";
-import { createSightingSchema } from "../schemas/index.js";
+import { createSightingSchema, paginationSchema } from "../schemas/index.js";
 import { uploadLimiter } from "../middleware/index.js";
 
 export const sightingsRouter = new Hono();
 
-sightingsRouter.get("/", getSightings);
+sightingsRouter.get("/", zValidator("query", paginationSchema), getSightings);
 sightingsRouter.post(
   "/",
   uploadLimiter,

@@ -9,9 +9,18 @@ const imageField = z
     "Only JPEG, PNG, WebP, or HEIC images are allowed"
   );
 
+// Usado por POST /api/validate-image
+export const validateImageSchema = z.object({
+  image: imageField,
+});
+
 const optNum = z
   .string()
-  .transform((v) => (v ? Number(v) : undefined))
+  .transform((v) => {
+    if (!v || v === "") return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  })
   .optional();
 
 export const createLostPetSchema = z.object({
@@ -31,6 +40,7 @@ export const createLostPetSchema = z.object({
   last_seen_area: z.string().optional(),
   last_seen_lat: optNum,
   last_seen_lng: optNum,
+  validation_token: z.string().optional(),
 });
 
 export const createSightingSchema = z.object({
@@ -46,7 +56,20 @@ export const createSightingSchema = z.object({
   seen_area: z.string().optional(),
   seen_lat: optNum,
   seen_lng: optNum,
+  validation_token: z.string().optional(),
 });
 
+export const paginationSchema = z.object({
+  limit: z.coerce.number().int().positive().max(100).optional().default(50),
+  offset: z.coerce.number().int().nonnegative().optional().default(0),
+});
+
+export const calculateMatchesSchema = z.object({
+  lost_pet_id: z.number().int().positive(),
+});
+
+export type ValidateImageInput = z.infer<typeof validateImageSchema>;
 export type CreateLostPetInput = z.infer<typeof createLostPetSchema>;
 export type CreateSightingInput = z.infer<typeof createSightingSchema>;
+export type PaginationInput = z.infer<typeof paginationSchema>;
+export type CalculateMatchesInput = z.infer<typeof calculateMatchesSchema>;

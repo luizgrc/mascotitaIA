@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { createLostPet, getLostPets, getLostPetById } from "../controllers/lost-pets.controller.js";
-import { createLostPetSchema } from "../schemas/index.js";
+import { createLostPetSchema, paginationSchema } from "../schemas/index.js";
 import { uploadLimiter } from "../middleware/index.js";
 
 export const lostPetsRouter = new Hono();
 
-lostPetsRouter.get("/", getLostPets);
+lostPetsRouter.get("/", zValidator("query", paginationSchema), getLostPets);
 lostPetsRouter.get("/:id", getLostPetById);
 lostPetsRouter.post(
   "/",

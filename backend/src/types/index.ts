@@ -107,6 +107,7 @@ export interface CreateSightingDto {
 
 // Respuesta del análisis IA
 export interface AiAnalysisResult {
+  is_real_photo: boolean;
   quality_score: number;
   quality_issues: string[];
   species: string;
@@ -123,4 +124,56 @@ export interface ApiResponse<T> {
   success: boolean;
   data?: T;
   error?: string;
+}
+
+// AI features interfaces — used by matching.service
+// Note: these are index-signature–compatible so RowDataPacket rows can be passed
+export interface PetWithAiFeatures {
+  id: number;
+  species: string;
+  breed?: string | null;
+  color_primary?: string | null;
+  size?: string | null;
+  // AI-joined fields from ai_features table
+  ai_species?: string | null;
+  ai_breed?: string | null;
+  ai_colors?: string | null; // JSON string or raw string from DB
+  ai_size?: string | null;
+  // Allow extra DB fields from RowDataPacket joins
+  [key: string]: unknown;
+}
+
+export interface SightingWithAiFeatures {
+  id: number;
+  species: string;
+  breed?: string | null;
+  color_primary?: string | null;
+  size?: string | null;
+  // AI-joined fields from ai_features table
+  ai_species?: string | null;
+  ai_breed?: string | null;
+  ai_colors?: string | null; // JSON string or raw string from DB
+  ai_size?: string | null;
+  // Allow extra DB fields from RowDataPacket joins
+  [key: string]: unknown;
+}
+
+export interface MatchWithSighting {
+  // From matches table
+  id: number;
+  lost_pet_id: number;
+  sighting_id: number;
+  score: number;
+  score_breakdown: string; // JSON string
+  notified_at?: Date;
+  status: string;
+  created_at: Date;
+  // Joined from sightings table (getMatchesForLostPet)
+  // Note: reporter_phone is NOT included (security - filtered at SQL level)
+  seen_area?: string | null;
+  seen_lat?: number | null;
+  seen_lng?: number | null;
+  sighting_image?: string | null;
+  reporter_name?: string | null;
+  sighting_date?: Date;
 }
