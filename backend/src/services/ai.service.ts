@@ -14,15 +14,15 @@ const MODELS = [
 const ANALYSIS_PROMPT = `Analizá esta imagen y respondé ÚNICAMENTE con un JSON válido con esta estructura exacta:
 
 {
-  "is_real_photo": <true si la imagen es una fotografía real (no importa qué muestre), false SOLO si es dibujo, caricatura, ilustración, CGI, pintura, arte digital, peluche o tatuaje>,
+  "is_real_photo": <true SOLO si es una fotografía real de una mascota apta para un reporte de animal perdido. false si: es dibujo, caricatura, ilustración, CGI, pintura, arte digital, peluche, tatuaje, O si tiene texto de meme, chiste, frase humorística o caption que no sea informativo (números de teléfono, fechas y datos de contacto sí se permiten)>,
   "quality_score": <0-100, calidad de la imagen para identificar la mascota>,
   "quality_issues": <array de strings: "blurry", "too_dark", "no_pet_visible", "too_far" — vacío si no hay problemas>,
   "species": <OBLIGATORIO usar exactamente uno de estos tres valores: "dog" si hay un perro, "cat" si hay un gato, "other" en CUALQUIER otro caso (incluyendo si no hay animales, si hay otro animal, o si no se puede identificar)>,
   "breed": <raza estimada o "unknown">,
-  "colors": <array de colores principales del animal, vacío si no hay animal>,
-  "size": <"small" | "medium" | "large" — estimado del animal, "medium" si no hay animal>,
+  "colors": <array de colores simples del animal en español, máximo 3, solo el nombre del color sin frases (ej: ["marrón", "blanco"], ["negro", "dorado"], ["gris"])>,
+  "size": <"small" | "medium" | "large" — tamaño estimado del animal>,
   "markings": <descripción de marcas distintivas, collar, cicatrices — string vacío si no hay o no aplica>,
-  "description": <descripción de 2-3 oraciones de lo que muestra la imagen>,
+  "description": <1-2 oraciones en español describiendo SOLO las características físicas del animal: color de pelaje, tamaño, marcas, rasgos distintivos. NO menciones el fondo, la pose, objetos ni el entorno>,
   "confidence": <0-100, qué tan seguro estás de tu análisis>
 }
 

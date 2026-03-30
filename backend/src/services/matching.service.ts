@@ -1,6 +1,6 @@
 import { db } from "../db/connection.js";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
-import type { Match, PetWithAiFeatures, SightingWithAiFeatures } from "../types/index.js";
+import type { AiAnalysisResult, Match, MatchCandidate, MatchWithSighting, PetWithAiFeatures, SightingWithAiFeatures } from "../types/index.js";
 
 interface MatchScore {
   sighting_id: number;
@@ -62,7 +62,7 @@ export async function calculateMatches(lostPetId: number): Promise<void> {
   );
 }
 
-function computeScore(
+export function computeScore(
   pet: PetWithAiFeatures,
   sighting: SightingWithAiFeatures
 ): Omit<MatchScore, "sighting_id"> {
@@ -160,6 +160,54 @@ export async function calculateMatchesForSighting(sightingId: number): Promise<v
      VALUES ?`,
     [values]
   );
+}
+
+// Calcula matches en memoria usando features de IA ya analizadas — sin persistir nada en BD
+export async function findMatchCandidates(ai: AiAnalysisResult): Promise<MatchCandidate[]> {
+  const sightingFeatures: SightingWithAiFeatures = {
+    id: 0,
+    species: ai.species,
+    breed: ai.breed !== "unknown" ? ai.breed : null,
+    color_primary: ai.colors[0] ?? null,
+    ai_species: ai.species,
+    ai_breed: ai.breed !== "unknown" ? ai.breed : null,
+    ai_colors: JSON.stringify(ai.colors),
+    ai_size: ai.size,
+  };
+
+  const [lostPets] = await db.query<RowDataPacket[]>(
+    `SELECT lp.id, lp.name, lp.species, lp.image_url,
+            lp.last_seen_area, lp.last_seen_lat, lp.last_seen_lng,
+            lp.description, lp.created_at,
+            af.ai_species, af.ai_breed, af.ai_colors, af.ai_size
+     FROM lost_pets lp
+     LEFT JOIN ai_features af ON af.entity_type = 'lost_pet' AND af.entity_id = lp.id
+     WHERE lp.status = 'active'
+     LIMIT 1000`
+  );
+
+  const candidates: MatchCandidate[] = [];
+
+  for (const pet of lostPets) {
+    const result = computeScore(pet as unknown as PetWithAiFeatures, sightingFeatures);
+    if (result.score >= 40) {
+      candidates.push({
+        lost_pet_id: pet.id as number,
+        score: result.score,
+        breakdown: result.breakdown,
+        name: (pet.name as string | null) ?? null,
+        species: pet.species as string,
+        image_url: pet.image_url as string,
+        last_seen_area: (pet.last_seen_area as string | null) ?? null,
+        last_seen_lat: (pet.last_seen_lat as number | null) ?? null,
+        last_seen_lng: (pet.last_seen_lng as number | null) ?? null,
+        description: (pet.description as string | null) ?? null,
+        created_at: pet.created_at as Date,
+      });
+    }
+  }
+
+  return candidates.sort((a, b) => b.score - a.score);
 }
 
 export async function getMatchesForLostPet(lostPetId: number): Promise<MatchWithSighting[]> {

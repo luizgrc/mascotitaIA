@@ -3,8 +3,8 @@ import { uploadImage, generateImageKey } from "../services/storage.service.js";
 import { saveAiFeatures } from "../services/ai.service.js";
 import { processPetIntake } from "../services/pet-intake.service.js";
 import { calculateMatches } from "../services/matching.service.js";
-import { insertLostPet, getActiveLostPets, getLostPetById as getLostPetByIdFromService } from "../services/lost-pets.service.js";
-import type { CreateLostPetInput } from "../schemas/index.js";
+import { insertLostPet, getActiveLostPets, getLostPetById as getLostPetByIdFromService, searchActiveLostPets } from "../services/lost-pets.service.js";
+import type { CreateLostPetInput, SearchLostPetsInput } from "../schemas/index.js";
 import { AppError, ErrorCode, appLogger } from "../errors/index.js";
 
 export async function createLostPet(c: Context, data: CreateLostPetInput) {
@@ -45,6 +45,11 @@ export async function getLostPets(c: Context) {
   const { limit, offset } = c.req.valid("query");
   const rows = await getActiveLostPets(limit, offset);
   return c.json({ success: true, data: rows });
+}
+
+export async function searchLostPets(c: Context, data: SearchLostPetsInput) {
+  const rows = await searchActiveLostPets(data.q, data.limit, data.offset);
+  return c.json({ success: true, data: rows, query: data.q });
 }
 
 export async function getLostPetById(c: Context) {

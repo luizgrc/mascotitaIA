@@ -75,6 +75,31 @@ export async function getActiveLostPets(limit: number, offset: number): Promise<
   return rows;
 }
 
+export async function searchActiveLostPets(q: string, limit: number, offset: number): Promise<LostPetRow[]> {
+  const term = `%${q}%`;
+  const [rows] = await db.query<LostPetRow[]>(
+    `SELECT lp.*, af.ai_description, af.ai_breed, af.ai_colors, af.confidence
+     FROM lost_pets lp
+     LEFT JOIN ai_features af ON af.entity_type = 'lost_pet' AND af.entity_id = lp.id
+     WHERE lp.status = 'active'
+       AND (
+         lp.name           LIKE ?
+         OR lp.breed       LIKE ?
+         OR lp.description LIKE ?
+         OR lp.last_seen_area LIKE ?
+         OR lp.color_primary  LIKE ?
+         OR lp.color_secondary LIKE ?
+         OR af.ai_description LIKE ?
+         OR af.ai_breed       LIKE ?
+         OR af.ai_colors      LIKE ?
+       )
+     ORDER BY lp.created_at DESC
+     LIMIT ? OFFSET ?`,
+    [term, term, term, term, term, term, term, term, term, limit, offset]
+  );
+  return rows;
+}
+
 export async function getLostPetById(id: number): Promise<LostPetRow | null> {
   const [rows] = await db.query<LostPetRow[]>(
     `SELECT lp.*, af.ai_species, af.ai_breed, af.ai_colors, af.ai_size,

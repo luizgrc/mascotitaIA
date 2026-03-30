@@ -45,8 +45,8 @@ export const createLostPetSchema = z.object({
 
 export const createSightingSchema = z.object({
   image: imageField,
-  species: z.enum(["dog", "cat", "other"]),
-  size: z.enum(["small", "medium", "large"]),
+  species: z.enum(["dog", "cat", "other"]).optional(),
+  size: z.enum(["small", "medium", "large"]).optional(),
   reporter_name: z.string().optional(),
   reporter_phone: z.string().optional(),
   breed: z.string().optional(),
@@ -64,12 +64,15 @@ export const paginationSchema = z.object({
   offset: z.coerce.number().int().nonnegative().optional().default(0),
 });
 
-export const calculateMatchesSchema = z.object({
-  lost_pet_id: z.number().int().positive(),
+
+export const searchLostPetsSchema = z.object({
+  q: z.string().min(1, "Search query is required").max(200, "Query too long"),
+  limit: z.coerce.number().int().positive().max(100).optional().default(20),
+  offset: z.coerce.number().int().nonnegative().optional().default(0),
 });
 
 export type ValidateImageInput = z.infer<typeof validateImageSchema>;
 export type CreateLostPetInput = z.infer<typeof createLostPetSchema>;
 export type CreateSightingInput = z.infer<typeof createSightingSchema>;
 export type PaginationInput = z.infer<typeof paginationSchema>;
-export type CalculateMatchesInput = z.infer<typeof calculateMatchesSchema>;
+export type SearchLostPetsInput = z.infer<typeof searchLostPetsSchema>;

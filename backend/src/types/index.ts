@@ -158,6 +158,20 @@ export interface SightingWithAiFeatures {
   [key: string]: unknown;
 }
 
+export interface MatchCandidate {
+  lost_pet_id: number;
+  score: number;
+  breakdown: { species: number; breed: number; color: number; size: number };
+  name: string | null;
+  species: string;
+  image_url: string;
+  last_seen_area: string | null;
+  last_seen_lat: number | null;
+  last_seen_lng: number | null;
+  description: string | null;
+  created_at: Date;
+}
+
 export interface MatchWithSighting {
   // From matches table
   id: number;
