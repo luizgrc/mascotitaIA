@@ -8,6 +8,7 @@
     "dev": "concurrently \"npm run back\" \"npm run front\"",
     "dev:front": "cd frontend && bun run dev",
     "dev:back": "cd backend && bun run dev",
-    "resetdb": "cd backend && bun run scripts/resetdb.ts"
+    "resetdb": "cd backend && bun run scripts/resetdb.ts",
+    "updatedb": "cd backend && bun run scripts/updatedb.ts"
   }
 }

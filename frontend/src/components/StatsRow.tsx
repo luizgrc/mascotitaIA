@@ -19,12 +19,7 @@ export function StatsRow() {
   useEffect(() => {
     async function fetchStats() {
       try {
-        const [lostData, sightingsData] = await Promise.all([
-          getLostPets(),
-          getSightings(),
-        ]);
-        const lostPets = Array.isArray(lostData) ? lostData : lostData.data ?? [];
-        const sightings = Array.isArray(sightingsData) ? sightingsData : sightingsData.data ?? [];
+        const [lostPets, sightings] = await Promise.all([getLostPets(), getSightings()]);
 
         setStats([
           { icon: "pets", label: "Mascotas Perdidas", value: lostPets.length },

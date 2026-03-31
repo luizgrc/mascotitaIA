@@ -4,7 +4,9 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "bun run --hot index.ts"
+    "dev": "bun run --hot index.ts",
+    "test:gemini": "bun run test-gemini.ts",
+    "test:stress": "bun run stress-test.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
@@ -15,7 +17,9 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1015.0",
     "@aws-sdk/lib-storage": "^3.1015.0",
+    "@google/generative-ai": "^0.24.1",
     "@hono/zod-validator": "^0.7.6",
+    "@smithy/fetch-http-handler": "^5.3.15",
     "hono": "^4.12.9",
     "hono-rate-limiter": "^0.5.3",
     "mysql2": "^3.20.0",

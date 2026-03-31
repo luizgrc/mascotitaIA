@@ -1,4 +1,5 @@
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { env } from "../config/env";
 
 const s3 = new S3Client({
@@ -8,6 +9,7 @@ const s3 = new S3Client({
     accessKeyId: env.R2_ACCESS_KEY_ID,
     secretAccessKey: env.R2_SECRET_ACCESS_KEY,
   },
+  requestHandler: new FetchHttpHandler(),
 });
 
 export async function uploadImage(

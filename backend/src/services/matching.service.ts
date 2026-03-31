@@ -1,6 +1,18 @@
 import { db } from "../db/connection.js";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import type { AiAnalysisResult, Match, MatchCandidate, MatchWithSighting, PetWithAiFeatures, SightingWithAiFeatures } from "../types/index.js";
+import { generateEmbedding } from "./ai.service.js";
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  let dot = 0, magA = 0, magB = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    magA += a[i] * a[i];
+    magB += b[i] * b[i];
+  }
+  const denom = Math.sqrt(magA) * Math.sqrt(magB);
+  return denom === 0 ? 0 : dot / denom;
+}
 
 interface MatchScore {
   sighting_id: number;
@@ -78,10 +90,16 @@ export function computeScore(
   }
 
   // Raza: peso 20
-  const petBreed = (pet.ai_breed ?? pet.breed ?? "").toLowerCase();
-  const sightBreed = (sighting.ai_breed ?? sighting.breed ?? "").toLowerCase();
+  const petBreed = (pet.ai_breed ?? pet.breed ?? "").toLowerCase().trim();
+  const sightBreed = (sighting.ai_breed ?? sighting.breed ?? "").toLowerCase().trim();
   if (petBreed && sightBreed && petBreed !== "unknown" && sightBreed !== "unknown") {
-    breakdown.breed = petBreed === sightBreed ? 20 : 0;
+    if (petBreed === sightBreed) {
+      breakdown.breed = 20;
+    } else if (petBreed.includes(sightBreed) || sightBreed.includes(petBreed)) {
+      breakdown.breed = 12; // coincidencia parcial (ej: "golden" dentro de "golden retriever")
+    } else {
+      breakdown.breed = 0;
+    }
   } else {
     breakdown.breed = 5; // sin info suficiente → puntaje neutro
   }
@@ -89,8 +107,18 @@ export function computeScore(
   // Color: peso 25
   const petColors: string[] = parseColors(pet.ai_colors ?? pet.color_primary);
   const sightColors: string[] = parseColors(sighting.ai_colors ?? sighting.color_primary);
-  const colorMatch = petColors.some((c) => sightColors.includes(c));
-  breakdown.color = colorMatch ? 25 : 0;
+  if (petColors.length > 0 && sightColors.length > 0) {
+    const matched = petColors.filter((pc) =>
+      sightColors.some((sc) => pc === sc || pc.includes(sc) || sc.includes(pc))
+    );
+    if (matched.length > 0) {
+      // Puntaje proporcional: match completo = 25, parcial = proporcional
+      const ratio = matched.length / Math.min(petColors.length, sightColors.length);
+      breakdown.color = Math.round(25 * Math.min(1, ratio));
+    }
+  } else {
+    breakdown.color = 8; // sin info de color en alguno → puntaje neutro
+  }
 
   // Tamaño: peso 15
   const petSize = pet.ai_size ?? pet.size;
@@ -175,26 +203,48 @@ export async function findMatchCandidates(ai: AiAnalysisResult): Promise<MatchCa
     ai_size: ai.size,
   };
 
-  const [lostPets] = await db.query<RowDataPacket[]>(
-    `SELECT lp.id, lp.name, lp.species, lp.image_url,
-            lp.last_seen_area, lp.last_seen_lat, lp.last_seen_lng,
-            lp.description, lp.created_at,
-            af.ai_species, af.ai_breed, af.ai_colors, af.ai_size
-     FROM lost_pets lp
-     LEFT JOIN ai_features af ON af.entity_type = 'lost_pet' AND af.entity_id = lp.id
-     WHERE lp.status = 'active'
-     LIMIT 1000`
-  );
+  // Generar embedding del avistamiento en paralelo con la query a BD
+  const [sightingEmbedding, [lostPets]] = await Promise.all([
+    ai.description
+      ? generateEmbedding(ai.description).catch(() => null)
+      : Promise.resolve(null),
+    db.query<RowDataPacket[]>(
+      `SELECT lp.id, lp.name, lp.species, lp.image_url,
+              lp.last_seen_area, lp.last_seen_lat, lp.last_seen_lng,
+              lp.description, lp.created_at,
+              af.ai_species, af.ai_breed, af.ai_colors, af.ai_size, af.embedding
+       FROM lost_pets lp
+       LEFT JOIN ai_features af ON af.entity_type = 'lost_pet' AND af.entity_id = lp.id
+       WHERE lp.status = 'active'
+       LIMIT 1000`
+    ),
+  ]);
 
   const candidates: MatchCandidate[] = [];
 
   for (const pet of lostPets) {
-    const result = computeScore(pet as unknown as PetWithAiFeatures, sightingFeatures);
-    if (result.score >= 40) {
+    const structural = computeScore(pet as unknown as PetWithAiFeatures, sightingFeatures);
+    if (structural.score === 0) continue; // especie no coincide — descartado
+
+    let finalScore = structural.score;
+
+    if (sightingEmbedding && pet.embedding) {
+      try {
+        const petEmbedding = JSON.parse(pet.embedding as string) as number[];
+        const similarity = cosineSimilarity(sightingEmbedding, petEmbedding);
+        const semanticScore = Math.round(Math.max(0, similarity) * 100);
+        // 40% estructural + 60% semántico
+        finalScore = Math.round(0.4 * structural.score + 0.6 * semanticScore);
+      } catch {
+        // Fallback: usar solo score estructural
+      }
+    }
+
+    if (finalScore >= 30) {
       candidates.push({
         lost_pet_id: pet.id as number,
-        score: result.score,
-        breakdown: result.breakdown,
+        score: Math.min(100, finalScore),
+        breakdown: structural.breakdown,
         name: (pet.name as string | null) ?? null,
         species: pet.species as string,
         image_url: pet.image_url as string,

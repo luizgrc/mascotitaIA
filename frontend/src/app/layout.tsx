@@ -9,7 +9,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "MascotitaIA - Encontra tu mascota perdida con IA",
+  title: "MascotitaIA - Encuentra tu mascota perdida con IA",
   description:
     "Subi una foto o describi tu mascota y nuestra inteligencia artificial buscara coincidencias en tiempo real.",
 };

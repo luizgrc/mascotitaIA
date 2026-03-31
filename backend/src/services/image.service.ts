@@ -42,3 +42,11 @@ export async function processForUpload(buffer: Buffer): Promise<Buffer> {
     .webp({ quality: 85 })
     .toBuffer();
 }
+
+// Versión reducida exclusivamente para análisis IA — 1 tile en Gemini (≤768px = ~260 tokens)
+export async function resizeForAI(buffer: Buffer): Promise<Buffer> {
+  return sharp(buffer)
+    .resize(512, 512, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 80 })
+    .toBuffer();
+}

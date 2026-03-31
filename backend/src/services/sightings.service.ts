@@ -5,7 +5,7 @@ export interface SightingRow extends RowDataPacket {
   id: number;
   reporter_name: string | null;
   reporter_phone: string | null;
-  species: "dog" | "cat" | "other";
+  species: "perro" | "gato" | "otro";
   breed: string | null;
   color_primary: string | null;
   color_secondary: string | null;

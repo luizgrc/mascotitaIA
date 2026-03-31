@@ -1,7 +1,8 @@
 import type { Context } from "hono";
 import { uploadImage, generateImageKey } from "../services/storage.service.js";
 import { saveAiFeatures } from "../services/ai.service.js";
-import { processPetIntake } from "../services/pet-intake.service.js";
+import { getValidation } from "../services/validation-store.js";
+import { processForUpload } from "../services/image.service.js";
 import { calculateMatches } from "../services/matching.service.js";
 import { insertLostPet, getActiveLostPets, getLostPetById as getLostPetByIdFromService, searchActiveLostPets } from "../services/lost-pets.service.js";
 import type { CreateLostPetInput, SearchLostPetsInput } from "../schemas/index.js";
@@ -9,14 +10,19 @@ import { AppError, ErrorCode, appLogger } from "../errors/index.js";
 
 export async function createLostPet(c: Context, data: CreateLostPetInput) {
 
-  // 1. Validar imagen y obtener resultado de IA (quality check + process + AI analysis)
-  const { processed, ai } = await processPetIntake(data.image, data.validation_token);
+  // 1. Verificar token de validación — requerido
+  const validation = getValidation(data.validation_token);
+  if (!validation) {
+    throw new AppError(ErrorCode.VALIDATION, 400, "Token de validación inválido o expirado. Validá la imagen primero.");
+  }
 
-  // 2. Upload a R2 — solo si la IA confirmó que es una mascota válida
+  // 2. Procesar imagen y subir a R2
+  const buffer = Buffer.from(await data.image.arrayBuffer());
+  const processed = await processForUpload(buffer);
   const key = generateImageKey("lost-pet", `${data.user_id}-${Date.now()}`);
   const imageUrl = await uploadImage(processed, key);
 
-  // 4. Insertar en BD
+  // 3. Insertar en BD
   const lostPetId = await insertLostPet({
     user_id: data.user_id,
     name: data.name || null,
@@ -33,8 +39,21 @@ export async function createLostPet(c: Context, data: CreateLostPetInput) {
     image_url: imageUrl,
   });
 
-  // 5. Persistir features IA + calcular matches en background (ya tenemos el análisis)
-  saveAiFeatures("lost_pet", lostPetId, ai)
+  // 4. Persistir features IA (con la descripción del token) + matches en background
+  const aiFromToken = {
+    is_real_photo: true,
+    quality_score: 100,
+    quality_issues: [] as string[],
+    species: data.species,
+    breed: data.breed ?? "unknown",
+    colors: [data.color_primary, data.color_secondary].filter(Boolean) as string[],
+    size: data.size,
+    markings: "",
+    description: validation.description,
+    confidence: 100,
+  };
+
+  saveAiFeatures("lost_pet", lostPetId, aiFromToken)
     .then(() => calculateMatches(lostPetId))
     .catch((err) => appLogger.error(ErrorCode.AI_ANALYSIS, `lost_pet:${lostPetId}`, err));
 

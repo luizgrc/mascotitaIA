@@ -1,130 +1,97 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { getLostPets, streamValidateImage, type ValidationResult } from "@/lib/api";
+import { getLostPets, searchLostPets, type LostPet } from "@/lib/api";
 import { PetResultCard, type PetResult } from "./PetResultCard";
+import { SightingAnalyzeFlow } from "./SightingAnalyzeFlow";
+
+function toPetResult(pet: LostPet): PetResult {
+  return {
+    id: pet.id,
+    name: pet.name ?? "Sin nombre",
+    species: pet.species,
+    breed: pet.breed ?? undefined,
+    colors: [pet.color_primary, pet.color_secondary].filter(Boolean).join(", ") || undefined,
+    area: pet.last_seen_area ?? undefined,
+    date: pet.created_at ? new Date(pet.created_at).toLocaleDateString("es-419") : undefined,
+    image_url: pet.image_url,
+    description: pet.description ?? undefined,
+  };
+}
+
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 type SearchTab = "text" | "image";
-type ValidationState = "idle" | "analyzing" | "valid" | "invalid" | "error";
+
+// ─── Pet Skeleton Card ────────────────────────────────────────────────────────
+
+function PetSkeletonCard() {
+  return (
+    <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/20 overflow-hidden">
+      <div className="aspect-[4/3] bg-surface-container-highest animate-pulse" />
+      <div className="p-4 space-y-3">
+        <div className="h-5 w-2/3 rounded-lg bg-surface-container-highest animate-pulse" />
+        <div className="flex gap-2">
+          <div className="h-5 w-16 rounded-full bg-surface-container-highest animate-pulse" />
+          <div className="h-5 w-20 rounded-full bg-surface-container-highest animate-pulse" />
+        </div>
+        <div className="h-4 w-1/2 rounded bg-surface-container-highest animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
+// ─── SearchCard ───────────────────────────────────────────────────────────────
 
 export function SearchCard() {
   const [activeTab, setActiveTab] = useState<SearchTab>("text");
+
+  // ── Text search ──
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PetResult[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isDragOver, setIsDragOver] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [textResults, setTextResults] = useState<LostPet[]>([]);
+  const [isTextLoading, setIsTextLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Estado de validación streaming
-  const [validationState, setValidationState] = useState<ValidationState>("idle");
-  const [detectedSpecies, setDetectedSpecies] = useState<string>("");
-  const [aiDescription, setAiDescription] = useState<string>("");
-  const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
-  const streamControllerRef = useRef<AbortController | null>(null);
 
-  async function handleTextSearch(e: React.SyntheticEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setIsLoading(true);
-    try {
-      const data = await getLostPets();
-      const pets: PetResult[] = Array.isArray(data) ? data : data.data ?? [];
-      if (query.trim()) {
-        const q = query.toLowerCase();
-        setResults(
-          pets.filter(
-            (p: PetResult) =>
-              p.name?.toLowerCase().includes(q) ||
-              p.species?.toLowerCase().includes(q) ||
-              p.breed?.toLowerCase().includes(q) ||
-              p.colors?.toLowerCase().includes(q) ||
-              p.area?.toLowerCase().includes(q) ||
-              p.description?.toLowerCase().includes(q)
-          )
-        );
-      } else {
-        setResults(pets);
-      }
-    } catch {
-      setResults([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  // ─── Text search: debounce automático ─────────────────────────────────────
 
-  // Cancelar stream anterior si el usuario cambia de imagen
   useEffect(() => {
-    return () => {
-      streamControllerRef.current?.abort();
-    };
-  }, []);
+    if (!query.trim()) {
+      setTextResults([]);
+      setHasSearched(false);
+      setIsTextLoading(false);
+      return;
+    }
 
-  function resetValidation() {
-    streamControllerRef.current?.abort();
-    setValidationState("idle");
-    setDetectedSpecies("");
-    setAiDescription("");
-    setValidationResult(null);
-  }
+    // Mostrar skeleton inmediatamente al escribir
+    setIsTextLoading(true);
+    setHasSearched(false);
 
-  function handleImageUpload(file: File) {
-    resetValidation();
-    setSelectedFile(file);
-    setResults([]);
-    setValidationState("analyzing");
-    setAiDescription("");
+    if (debounceRef.current) clearTimeout(debounceRef.current);
 
-    streamControllerRef.current = streamValidateImage(
-      file,
-      (species) => {
-        setDetectedSpecies(species);
-        if (species === "other") {
-          setValidationState("invalid");
-          streamControllerRef.current?.abort();
-        }
-      },
-      (chunk) => {
-        setAiDescription((prev) => prev + chunk);
-      },
-      (result) => {
-        setValidationResult(result);
-        setValidationState(result.valid ? "valid" : "invalid");
-      },
-      (reason) => {
-        console.error("[validate]", reason);
-        setValidationState("error");
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const data = await searchLostPets(query.trim());
+        setTextResults(data);
+      } catch {
+        setTextResults([]);
+      } finally {
+        setIsTextLoading(false);
+        setHasSearched(true);
       }
-    );
-  }
+    }, 300);
 
-  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setIsDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file && file.type.startsWith("image/")) {
-      handleImageUpload(file);
-    }
-  }
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [query]);
 
-  function handleDragOver(e: React.DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setIsDragOver(true);
-  }
-
-  function handleDragLeave() {
-    setIsDragOver(false);
-  }
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (file) {
-      handleImageUpload(file);
-    }
-  }
+  // ─── Render ───────────────────────────────────────────────────────────────
 
   return (
     <div className="mb-16">
-      {/* Search Module — Yandex-inspired */}
+      {/* Search Module */}
       <div className="relative bg-surface-container-lowest rounded-[2rem] p-4 md:p-8 shadow-[0_32px_64px_-16px_rgba(26,28,28,0.08)] border border-outline-variant/10 transition-all duration-500">
 
         {/* Pill Tabs */}
@@ -151,14 +118,20 @@ export function SearchCard() {
           </button>
         </div>
 
-        {/* Text Search */}
+        {/* ── Tab: Texto ── */}
         {activeTab === "text" && (
           <>
-            <form onSubmit={handleTextSearch} className="flex flex-col md:flex-row gap-4">
+            <div className="flex flex-col md:flex-row gap-4">
               <div className="flex-grow relative">
-                <span className="material-symbols-outlined absolute left-6 top-1/2 -translate-y-1/2 text-on-surface-variant/40">
-                  search
-                </span>
+                {isTextLoading ? (
+                  <div className="absolute left-6 top-1/2 -translate-y-1/2">
+                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                  </div>
+                ) : (
+                  <span className="material-symbols-outlined absolute left-6 top-1/2 -translate-y-1/2 text-on-surface-variant/40">
+                    search
+                  </span>
+                )}
                 <input
                   type="text"
                   value={query}
@@ -167,14 +140,7 @@ export function SearchCard() {
                   className="w-full pl-14 pr-6 py-5 bg-surface-container-low border-none rounded-2xl text-lg font-medium focus:ring-2 focus:ring-primary/20 focus:bg-white transition-all outline-none text-on-surface placeholder:text-on-surface-variant/40"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="bg-primary-container text-on-primary px-10 py-5 rounded-2xl text-lg font-bold hover:shadow-lg hover:shadow-primary/20 active:scale-95 transition-all duration-200 disabled:opacity-60"
-              >
-                {isLoading ? "Buscando..." : "Buscar"}
-              </button>
-            </form>
+            </div>
 
             {/* IA hint */}
             <div className="mt-6 ml-2 flex items-center gap-3 text-on-surface-variant/60">
@@ -186,144 +152,50 @@ export function SearchCard() {
           </>
         )}
 
-        {/* Image Search */}
+        {/* ── Tab: Imagen — flujo completo de avistamiento embebido ── */}
         {activeTab === "image" && (
-          <div>
-            <div
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onClick={() => fileInputRef.current?.click()}
-              className={`border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-all ${
-                isDragOver
-                  ? "border-primary bg-primary/5"
-                  : validationState === "valid"
-                  ? "border-green-500 bg-green-50"
-                  : validationState === "invalid"
-                  ? "border-red-400 bg-red-50"
-                  : "border-outline-variant hover:border-primary/50"
-              }`}
-            >
-              <span className="material-symbols-outlined text-5xl text-on-surface-variant/50 mb-4 block">
-                cloud_upload
-              </span>
-              <p className="text-lg font-bold text-on-surface">
-                Arrastrá una foto o hacé clic para subir
-              </p>
-              <p className="text-sm text-on-surface-variant mt-1">
-                JPG, PNG &middot; hasta 5MB
-              </p>
-              {selectedFile && (
-                <p className="mt-2 text-sm font-semibold text-primary">
-                  {selectedFile.name}
-                </p>
-              )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-            </div>
-
-            {/* Feedback de validación IA en tiempo real */}
-            {validationState !== "idle" && (
-              <div className="mt-4 rounded-2xl border border-outline-variant/20 bg-surface-container-low p-4 space-y-3">
-                {/* Estado de especie */}
-                {validationState === "analyzing" && !detectedSpecies && (
-                  <div className="flex items-center gap-3 text-on-surface-variant">
-                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent flex-shrink-0" />
-                    <span className="text-sm font-semibold">Analizando imagen con IA...</span>
-                  </div>
-                )}
-
-                {detectedSpecies && detectedSpecies !== "other" && (
-                  <div className="flex items-center gap-2 text-green-700">
-                    <span className="material-symbols-outlined text-sm">check_circle</span>
-                    <span className="text-sm font-bold">
-                      {detectedSpecies === "dog" ? "Perro detectado" : "Gato detectado"}
-                      {validationResult?.breed && validationResult.breed !== "unknown"
-                        ? ` — ${validationResult.breed}`
-                        : ""}
-                    </span>
-                  </div>
-                )}
-
-                {(detectedSpecies === "other" || validationState === "invalid") && (
-                  <div className="flex items-center gap-2 text-red-600">
-                    <span className="material-symbols-outlined text-sm">cancel</span>
-                    <span className="text-sm font-bold">
-                      No se detectó un perro o gato en la imagen
-                    </span>
-                  </div>
-                )}
-
-                {validationState === "error" && (
-                  <div className="flex items-center gap-2 text-orange-600">
-                    <span className="material-symbols-outlined text-sm">warning</span>
-                    <span className="text-sm font-bold">
-                      No se pudo analizar la imagen — podés subir igual
-                    </span>
-                  </div>
-                )}
-
-                {/* Descripción en tiempo real — typewriter */}
-                {aiDescription && (
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold uppercase tracking-widest text-on-surface-variant/60">
-                      Descripción IA
-                    </p>
-                    <p className="text-sm text-on-surface leading-relaxed">
-                      {aiDescription}
-                      {validationState === "analyzing" && (
-                        <span className="inline-block w-0.5 h-3.5 bg-primary ml-0.5 animate-pulse" />
-                      )}
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Botón de búsqueda — habilitado solo si imagen válida */}
-            <button
-              disabled={validationState === "invalid" || validationState === "analyzing"}
-              onClick={() => selectedFile && handleImageUpload(selectedFile)}
-              className="mt-4 w-full bg-primary-container text-on-primary px-10 py-5 rounded-2xl text-lg font-bold hover:shadow-lg hover:shadow-primary/20 active:scale-95 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {validationState === "analyzing" ? "Analizando..." : "Buscar mascota"}
-            </button>
-
-            {/* IA hint */}
-            <div className="mt-4 ml-2 flex items-center gap-3 text-on-surface-variant/60">
-              <span className="material-symbols-outlined text-sm">info</span>
-              <span className="text-xs font-semibold uppercase tracking-widest">
-                IA entrenada para reconocimiento de pelaje y señas particulares
-              </span>
-            </div>
-          </div>
+          <SightingAnalyzeFlow compact />
         )}
       </div>
 
-      {/* Loading */}
-      {isLoading && (
-        <div className="flex justify-center py-10">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-        </div>
-      )}
-
-      {/* Results */}
-      {!isLoading && results.length > 0 && (
+      {/* ── Resultados tab texto ── */}
+      {activeTab === "text" && query.trim() && (
         <div className="mt-8">
-          <h2 className="text-lg font-bold text-on-surface mb-4">
-            {results.length} resultado{results.length !== 1 ? "s" : ""} encontrado
-            {results.length !== 1 ? "s" : ""}
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {results.map((pet) => (
-              <PetResultCard key={pet.id} pet={pet} />
-            ))}
-          </div>
+          {/* Skeleton mientras escribe o carga */}
+          {isTextLoading && (
+            <>
+              <div className="h-5 w-40 rounded-lg bg-surface-container-highest animate-pulse mb-4" />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <PetSkeletonCard />
+                <PetSkeletonCard />
+                <PetSkeletonCard />
+              </div>
+            </>
+          )}
+
+          {/* Resultados reales */}
+          {!isTextLoading && hasSearched && textResults.length > 0 && (
+            <>
+              <h2 className="text-lg font-bold text-on-surface mb-4">
+                {textResults.length} resultado{textResults.length !== 1 ? "s" : ""} encontrado
+                {textResults.length !== 1 ? "s" : ""}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {textResults.map((pet) => (
+                  <PetResultCard key={pet.id} pet={toPetResult(pet)} />
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Sin resultados — solo cuando la búsqueda terminó */}
+          {!isTextLoading && hasSearched && textResults.length === 0 && (
+            <div className="text-center py-12 text-on-surface-variant">
+              <span className="material-symbols-outlined text-5xl mb-3 block opacity-40">search_off</span>
+              <p className="font-semibold">No se encontraron mascotas para &ldquo;{query}&rdquo;</p>
+              <p className="text-sm mt-1 opacity-70">Intenta con otros términos</p>
+            </div>
+          )}
         </div>
       )}
     </div>

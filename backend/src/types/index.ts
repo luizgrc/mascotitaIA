@@ -11,7 +11,7 @@ export interface LostPet {
   id: number;
   user_id: number;
   name?: string;
-  species: "dog" | "cat" | "other";
+  species: "perro" | "gato" | "otro";
   breed?: string;
   color_primary?: string;
   color_secondary?: string;
@@ -30,7 +30,7 @@ export interface Sighting {
   id: number;
   reporter_name?: string;
   reporter_phone?: string;
-  species: "dog" | "cat" | "other";
+  species: "perro" | "gato" | "otro";
   breed?: string;
   color_primary?: string;
   color_secondary?: string;
@@ -79,7 +79,7 @@ export interface Match {
 export interface CreateLostPetDto {
   user_id: number;
   name?: string;
-  species: "dog" | "cat" | "other";
+  species: "perro" | "gato" | "otro";
   size: "small" | "medium" | "large";
   breed?: string;
   color_primary?: string;
@@ -94,7 +94,7 @@ export interface CreateLostPetDto {
 export interface CreateSightingDto {
   reporter_name?: string;
   reporter_phone?: string;
-  species: "dog" | "cat" | "other";
+  species: "perro" | "gato" | "otro";
   size: "small" | "medium" | "large";
   breed?: string;
   color_primary?: string;

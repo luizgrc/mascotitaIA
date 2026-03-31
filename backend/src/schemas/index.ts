@@ -29,7 +29,7 @@ export const createLostPetSchema = z.object({
     .string({ error: "user_id is required" })
     .transform(Number)
     .pipe(z.number().positive("user_id must be a positive number")),
-  species: z.enum(["dog", "cat", "other"]),
+  species: z.enum(["perro", "gato", "otro"]),
   size: z.enum(["small", "medium", "large"]),
   name: z.string().optional(),
   breed: z.string().optional(),
@@ -40,12 +40,12 @@ export const createLostPetSchema = z.object({
   last_seen_area: z.string().optional(),
   last_seen_lat: optNum,
   last_seen_lng: optNum,
-  validation_token: z.string().optional(),
+  validation_token: z.string().min(1, "validation_token is required"),
 });
 
 export const createSightingSchema = z.object({
   image: imageField,
-  species: z.enum(["dog", "cat", "other"]).optional(),
+  species: z.enum(["perro", "gato", "otro"]).optional(),
   size: z.enum(["small", "medium", "large"]).optional(),
   reporter_name: z.string().optional(),
   reporter_phone: z.string().optional(),
@@ -56,7 +56,7 @@ export const createSightingSchema = z.object({
   seen_area: z.string().optional(),
   seen_lat: optNum,
   seen_lng: optNum,
-  validation_token: z.string().optional(),
+  validation_token: z.string().min(1, "validation_token is required"),
 });
 
 export const paginationSchema = z.object({

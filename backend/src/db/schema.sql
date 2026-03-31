@@ -13,12 +13,15 @@ CREATE TABLE IF NOT EXISTS users (
   created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Usuario demo para MVP (auth no implementado aún)
+INSERT INTO users (id, email, name) VALUES (1, 'demo@mascotita.app', 'Usuario Demo');
+
 -- Reportes de mascotas perdidas (el "cartelito")
 CREATE TABLE IF NOT EXISTS lost_pets (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id         INT UNSIGNED NOT NULL,
   name            VARCHAR(100),
-  species         ENUM('dog','cat','other') NOT NULL,
+  species         ENUM('perro','gato','otro') NOT NULL,
   breed           VARCHAR(100),
   color_primary   VARCHAR(50),
   color_secondary VARCHAR(50),
@@ -39,7 +42,7 @@ CREATE TABLE IF NOT EXISTS sightings (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   reporter_name   VARCHAR(100),
   reporter_phone  VARCHAR(30),
-  species         ENUM('dog','cat','other') NOT NULL,
+  species         ENUM('perro','gato','otro') NOT NULL,
   breed           VARCHAR(100),
   color_primary   VARCHAR(50),
   color_secondary VARCHAR(50),
@@ -66,6 +69,7 @@ CREATE TABLE IF NOT EXISTS ai_features (
   ai_markings     TEXT,                               -- manchas, cicatrices, collar, etc.
   ai_description  TEXT,                               -- descripción completa generada por IA
   confidence      TINYINT UNSIGNED,                   -- 0-100
+  embedding       MEDIUMTEXT,                         -- JSON array float[] — text-embedding-004 (768 dims)
   processed_at    DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

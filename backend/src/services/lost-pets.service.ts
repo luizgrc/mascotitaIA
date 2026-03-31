@@ -5,7 +5,7 @@ export interface LostPetRow extends RowDataPacket {
   id: number;
   user_id: number;
   name: string | null;
-  species: "dog" | "cat" | "other";
+  species: "perro" | "gato" | "otro";
   breed: string | null;
   color_primary: string | null;
   color_secondary: string | null;

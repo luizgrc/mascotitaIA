@@ -1,15 +1,26 @@
+import { createHash } from "crypto";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { checkImageQuality, processForUpload } from "../services/image.service.js";
-import { analyzeImageStream } from "../services/ai.service.js";
-import { createToken } from "../services/validation-token.service.js";
-import type { AiAnalysisResult } from "../types/index.js";
+import { checkImageQuality, processForUpload, resizeForAI } from "../services/image.service.js";
+import { analyzeValidationStream, getAiCooldownMs } from "../services/ai.service.js";
+import { saveValidation, findTokenByHash, getValidation } from "../services/validation-store.js";
 
 export async function validateImage(c: Context) {
+  const cooldown = getAiCooldownMs();
+  if (cooldown > 0) {
+    return c.json({
+      success: false,
+      error: `El analizador de IA está ocupado. Esperá ${Math.ceil(cooldown / 1000)} segundo${Math.ceil(cooldown / 1000) !== 1 ? "s" : ""} e intentá de nuevo.`,
+      retry_after_ms: cooldown,
+    }, 429);
+  }
+
   const { image } = c.req.valid("form" as never);
+  const file = image as File;
+  const filename = file.name;
 
   // 1. Quality check — rápido, antes de llamar a la IA
-  const buffer = Buffer.from(await (image as File).arrayBuffer());
+  const buffer = Buffer.from(await file.arrayBuffer());
   const quality = await checkImageQuality(buffer);
 
   if (!quality.valid) {
@@ -24,143 +35,79 @@ export async function validateImage(c: Context) {
     );
   }
 
-  // 2. Procesar imagen
-  const processed = await processForUpload(buffer);
+  // 2. Deduplicación por hash — si ya fue validada, devolver token existente sin llamar a la IA
+  const hash = createHash("sha256").update(buffer).digest("hex");
+  const existingToken = findTokenByHash(hash);
 
-  // 3. Iniciar stream SSE hacia el cliente
+  if (existingToken) {
+    const cached = getValidation(existingToken);
+    return streamSSE(c, async (stream) => {
+      await stream.writeSSE({
+        event: "complete",
+        data: JSON.stringify({ valid: true, token: existingToken, cached: true, description: cached?.description }),
+      });
+    });
+  }
+
+  // 3. Reducir resolución para IA (1 tile Gemini = ~260 tokens)
+  const processed = await resizeForAI(buffer);
+
+  // 4. Stream SSE — la descripción llega en tiempo real
   return streamSSE(c, async (stream) => {
     try {
-      const aiResponse = await analyzeImageStream(processed);
-
-      if (!aiResponse.body) {
-        await stream.writeSSE({
-          event: "error",
-          data: JSON.stringify({ reason: "No response body from AI service" }),
-        });
-        return;
-      }
-
-      const reader = aiResponse.body.getReader();
-      const decoder = new TextDecoder();
       let accumulated = "";
-      let speciesEmitted = false;
-      let lastDescriptionLength = 0;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        const rawChunk = decoder.decode(value, { stream: true });
-
-        // OpenRouter SSE: cada línea es "data: {...}" o "data: [DONE]"
-        for (const line of rawChunk.split("\n")) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith("data: ")) continue;
-          const payload = trimmed.slice(6);
-          if (payload === "[DONE]") continue;
-
-          try {
-            const parsed = JSON.parse(payload);
-            const token = parsed.choices?.[0]?.delta?.content ?? "";
-            if (!token) continue;
-
-            accumulated += token;
-
-            // Emitir especie apenas esté disponible
-            if (!speciesEmitted) {
-              const match = accumulated.match(/"species"\s*:\s*"([^"]+)"/);
-              if (match) {
-                speciesEmitted = true;
-                await stream.writeSSE({
-                  event: "species",
-                  data: JSON.stringify({ species: match[1] }),
-                });
-              }
-            }
-
-            // Emitir chunks de descripción incrementalmente
-            // Regex captura todo el contenido disponible hasta la comilla de cierre (o fin de string)
-            const descMatch = accumulated.match(/"description"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
-            if (descMatch && descMatch[1]) {
-              const fullDesc = descMatch[1]
-                .replace(/\\"/g, '"')
-                .replace(/\\n/g, "\n")
-                .replace(/\\t/g, "\t");
-
-              if (fullDesc.length > lastDescriptionLength) {
-                const newChunk = fullDesc.slice(lastDescriptionLength);
-                lastDescriptionLength = fullDesc.length;
-                await stream.writeSSE({
-                  event: "description",
-                  data: JSON.stringify({ chunk: newChunk }),
-                });
-              }
-            }
-          } catch {
-            // Chunk malformado — ignorar
-          }
+      for await (const chunk of analyzeValidationStream(processed)) {
+        accumulated += chunk;
+        // No emitir si ya acumulamos INVALID
+        if (!accumulated.toUpperCase().startsWith("INVALID")) {
+          await stream.writeSSE({ event: "chunk", data: chunk });
         }
       }
 
-      // Parsear JSON completo acumulado
-      const jsonMatch = accumulated.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
+      const description = accumulated.trim();
+
+      if (!description) {
         await stream.writeSSE({
           event: "error",
-          data: JSON.stringify({ reason: "AI response did not contain valid JSON" }),
+          data: JSON.stringify({ reason: "Servicio de IA temporalmente no disponible. Intentá de nuevo en unos segundos." }),
         });
         return;
       }
 
-      const raw = JSON.parse(jsonMatch[0]) as Partial<AiAnalysisResult>;
-      const isRealPhoto = raw.is_real_photo ?? true;
-      const result: AiAnalysisResult = {
-        is_real_photo: isRealPhoto,
-        quality_score: raw.quality_score ?? 0,
-        quality_issues: raw.quality_issues ?? [],
-        species: raw.species ?? "other",
-        breed: raw.breed ?? "unknown",
-        colors: raw.colors ?? [],
-        size: raw.size ?? "medium",
-        markings: raw.markings ?? "",
-        description: raw.description ?? "",
-        confidence: raw.confidence ?? 0,
-      };
-
-      // Si es caricatura/ilustración, invalidar aunque la especie sea dog/cat
-      const valid = isRealPhoto && result.species !== "other";
-
-      if (!valid) {
-        const reason = !isRealPhoto
-          ? "La imagen debe ser una fotografía real, no un dibujo, caricatura o ilustración"
-          : "La imagen no parece contener un perro o gato";
+      if (description.toUpperCase().startsWith("INVALID")) {
         await stream.writeSSE({
           event: "error",
-          data: JSON.stringify({ reason }),
+          data: JSON.stringify({ reason: "La imagen no es una fotografía real de un perro o gato" }),
         });
         return;
       }
 
-      const validationToken = createToken(result);
+      const token = crypto.randomUUID();
+      saveValidation(token, description, filename, hash);
 
       await stream.writeSSE({
         event: "complete",
-        data: JSON.stringify({
-          valid: true,
-          token: validationToken,
-          species: result.species,
-          breed: result.breed,
-          confidence: result.confidence,
-          description: result.description,
-        }),
+        data: JSON.stringify({ valid: true, token }),
       });
     } catch (err) {
       await stream.writeSSE({
         event: "error",
         data: JSON.stringify({
-          reason: err instanceof Error ? err.message : "Unknown AI error",
+          reason: err instanceof Error ? err.message : "Error al analizar la imagen",
         }),
       });
     }
   });
+}
+
+export async function getValidationResult(c: Context) {
+  const token = c.req.param("token") ?? "";
+  const result = getValidation(token);
+
+  if (!result) {
+    return c.json({ success: false, error: "Token no encontrado o expirado" }, 404);
+  }
+
+  return c.json({ success: true, ...result });
 }

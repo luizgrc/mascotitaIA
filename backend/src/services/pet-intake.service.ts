@@ -1,10 +1,10 @@
 import { checkImageQuality, processForUpload } from "./image.service.js";
 import { analyzeImage } from "./ai.service.js";
-import { consumeToken } from "./validation-token.service.js";
+import { getValidation } from "./validation-store.js";
 import { AppError, ErrorCode, appLogger } from "../errors/index.js";
 import type { AiAnalysisResult } from "../types/index.js";
 
-const ALLOWED_SPECIES = ["dog", "cat"] as const;
+const ALLOWED_SPECIES = ["perro", "gato"] as const;
 
 export interface PetIntakeResult {
   processed: Buffer;
@@ -30,41 +30,53 @@ export async function processPetIntake(
   // 2. Procesar imagen para upload
   const processed = await processForUpload(buffer);
 
-  // 3. Consumir token previo si existe — si no, llamar a la IA (más lento)
-  let ai: AiAnalysisResult | null = validationToken
-    ? consumeToken(validationToken)
-    : null;
+  // 3. Si hay token válido, la imagen ya fue validada — no llamar a la IA
+  const validation = validationToken ? getValidation(validationToken) : null;
 
-  if (!ai) {
-    ai = await analyzeImage(processed);
+  if (validation) {
+    appLogger.info(ErrorCode.AI_ANALYSIS, "processPetIntake", "Token válido — skipping AI call");
+    const ai: AiAnalysisResult = {
+      is_real_photo: true,
+      quality_score: 100,
+      quality_issues: [],
+      species: "perro",
+      breed: "unknown",
+      colors: [],
+      size: "medium",
+      markings: "",
+      description: validation.description,
+      confidence: 100,
+    };
+    return { processed, ai };
+  }
 
-    // 4. Validar que sea foto real
-    if (!ai.is_real_photo) {
-      appLogger.warn(
-        ErrorCode.IMAGE_NOT_REAL,
-        "processPetIntake",
-        `cartoon/illustration detected (confidence: ${ai.confidence})`
-      );
-      throw new AppError(
-        ErrorCode.IMAGE_NOT_REAL,
-        422,
-        "La imagen debe ser una fotografía real, no un dibujo, caricatura o ilustración"
-      );
-    }
+  // 4. Sin token: llamar a la IA y validar
+  const ai: AiAnalysisResult = await analyzeImage(processed);
 
-    // 5. Validar especie
-    if (!ALLOWED_SPECIES.includes(ai.species as (typeof ALLOWED_SPECIES)[number])) {
-      appLogger.warn(
-        ErrorCode.IMAGE_NOT_PET,
-        "processPetIntake",
-        `species detected: ${ai.species} (confidence: ${ai.confidence})`
-      );
-      throw new AppError(
-        ErrorCode.IMAGE_NOT_PET,
-        422,
-        "La imagen no parece contener un perro o gato"
-      );
-    }
+  if (!ai.is_real_photo) {
+    appLogger.warn(
+      ErrorCode.IMAGE_NOT_REAL,
+      "processPetIntake",
+      `cartoon/illustration detected (confidence: ${ai.confidence})`
+    );
+    throw new AppError(
+      ErrorCode.IMAGE_NOT_REAL,
+      422,
+      "La imagen debe ser una fotografía real, no un dibujo, caricatura o ilustración"
+    );
+  }
+
+  if (!ALLOWED_SPECIES.includes(ai.species as (typeof ALLOWED_SPECIES)[number])) {
+    appLogger.warn(
+      ErrorCode.IMAGE_NOT_PET,
+      "processPetIntake",
+      `species detected: ${ai.species} (confidence: ${ai.confidence})`
+    );
+    throw new AppError(
+      ErrorCode.IMAGE_NOT_PET,
+      422,
+      "La imagen no parece contener un perro o gato"
+    );
   }
 
   // 6. Retornar resultado

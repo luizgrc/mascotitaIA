@@ -22,7 +22,8 @@ describe("env validation", () => {
     exitSpy.mockRestore();
   });
 
-  it("should exit process if OPENROUTER_API_KEY is missing", async () => {
+  it("should exit process if no AI provider is configured", async () => {
+    delete process.env.GEMINI_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
     delete process.env.R2_ACCOUNT_ID;
     delete process.env.R2_ACCESS_KEY_ID;

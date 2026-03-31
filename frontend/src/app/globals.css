@@ -60,3 +60,14 @@ body {
   color: var(--color-on-surface);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+@keyframes slideInFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
