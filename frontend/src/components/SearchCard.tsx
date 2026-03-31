@@ -98,7 +98,7 @@ export function SearchCard() {
         <div className="flex gap-2 mb-6 ml-2">
           <button
             onClick={() => setActiveTab("text")}
-            className={`px-6 py-2 rounded-full text-sm font-bold transition-all ${
+            className={`px-6 py-2 cursor-pointer rounded-full text-sm font-bold transition-all ${
               activeTab === "text"
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high"
@@ -108,7 +108,7 @@ export function SearchCard() {
           </button>
           <button
             onClick={() => setActiveTab("image")}
-            className={`px-6 py-2 rounded-full text-sm font-semibold transition-all ${
+            className={`px-6 py-2 cursor-pointer rounded-full text-sm font-semibold transition-all ${
               activeTab === "image"
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high"

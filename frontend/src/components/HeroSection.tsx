@@ -5,7 +5,7 @@ export function HeroSection() {
         Encuentra tu mascota<br />perdida con <span className="text-primary italic">IA</span>
       </h1>
       <p className="text-on-surface-variant text-lg md:text-xl font-medium max-w-2xl mx-auto leading-relaxed">
-        Subí una foto o describí tu mascota y nuestra IA la buscará por ti en segundos.
+        Sube una foto o describe tu mascota y nuestra IA la buscará por ti en segundos.
       </p>
     </div>
   );
