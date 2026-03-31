@@ -212,7 +212,7 @@ export async function findMatchCandidates(ai: AiAnalysisResult): Promise<MatchCa
       `SELECT lp.id, lp.name, lp.species, lp.image_url,
               lp.last_seen_area, lp.last_seen_lat, lp.last_seen_lng,
               lp.description, lp.created_at,
-              af.ai_species, af.ai_breed, af.ai_colors, af.ai_size, af.embedding
+              af.ai_species, af.ai_breed, af.ai_colors, af.ai_size, af.embedding, af.ai_description
        FROM lost_pets lp
        LEFT JOIN ai_features af ON af.entity_type = 'lost_pet' AND af.entity_id = lp.id
        WHERE lp.status = 'active'
@@ -228,13 +228,31 @@ export async function findMatchCandidates(ai: AiAnalysisResult): Promise<MatchCa
 
     let finalScore = structural.score;
 
-    if (sightingEmbedding && pet.embedding) {
+    // Descripción idéntica → misma imagen/análisis → 100% sin depender de embeddings
+    const petDesc = (pet.ai_description as string | null)?.trim();
+    if (petDesc && ai.description && petDesc === ai.description.trim()) {
+      finalScore = 100;
+    } else if (sightingEmbedding) {
       try {
-        const petEmbedding = JSON.parse(pet.embedding as string) as number[];
-        const similarity = cosineSimilarity(sightingEmbedding, petEmbedding);
-        const semanticScore = Math.round(Math.max(0, similarity) * 100);
-        // 40% estructural + 60% semántico
-        finalScore = Math.round(0.4 * structural.score + 0.6 * semanticScore);
+        // Si el pet no tiene embedding guardado, generarlo on-the-fly desde ai_description
+        let petEmbedding: number[] | null = null;
+        if (pet.embedding) {
+          petEmbedding = JSON.parse(pet.embedding as string) as number[];
+        } else if (petDesc) {
+          petEmbedding = await generateEmbedding(petDesc).catch(() => null);
+        }
+
+        if (petEmbedding) {
+          const similarity = cosineSimilarity(sightingEmbedding, petEmbedding);
+          // Similarity muy alta → prácticamente la misma descripción → 100%
+          if (similarity >= 0.99) {
+            finalScore = 100;
+          } else {
+            const semanticScore = Math.round(Math.max(0, similarity) * 100);
+            // 30% estructural + 70% semántico — la descripción es más rica que los campos discretos
+            finalScore = Math.round(0.3 * structural.score + 0.7 * semanticScore);
+          }
+        }
       } catch {
         // Fallback: usar solo score estructural
       }

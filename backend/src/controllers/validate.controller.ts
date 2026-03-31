@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { checkImageQuality, processForUpload, resizeForAI } from "../services/image.service.js";
-import { analyzeValidationStream, getAiCooldownMs } from "../services/ai.service.js";
+import { analyzeImageStream, parseAiResult, getAiCooldownMs } from "../services/ai.service.js";
 import { saveValidation, findTokenByHash, getValidation } from "../services/validation-store.js";
 
 export async function validateImage(c: Context) {
@@ -57,17 +57,11 @@ export async function validateImage(c: Context) {
     try {
       let accumulated = "";
 
-      for await (const chunk of analyzeValidationStream(processed)) {
+      for await (const chunk of analyzeImageStream(processed)) {
         accumulated += chunk;
-        // No emitir si ya acumulamos INVALID
-        if (!accumulated.toUpperCase().startsWith("INVALID")) {
-          await stream.writeSSE({ event: "chunk", data: chunk });
-        }
       }
 
-      const description = accumulated.trim();
-
-      if (!description) {
+      if (!accumulated.trim()) {
         await stream.writeSSE({
           event: "error",
           data: JSON.stringify({ reason: "Servicio de IA temporalmente no disponible. Intentá de nuevo en unos segundos." }),
@@ -75,7 +69,9 @@ export async function validateImage(c: Context) {
         return;
       }
 
-      if (description.toUpperCase().startsWith("INVALID")) {
+      const result = parseAiResult(accumulated);
+
+      if (!result.is_real_photo || result.species === "otro") {
         await stream.writeSSE({
           event: "error",
           data: JSON.stringify({ reason: "La imagen no es una fotografía real de un perro o gato" }),
@@ -83,8 +79,11 @@ export async function validateImage(c: Context) {
         return;
       }
 
+      // Emitir descripción para el efecto typewriter del frontend
+      await stream.writeSSE({ event: "chunk", data: result.description });
+
       const token = crypto.randomUUID();
-      saveValidation(token, description, filename, hash);
+      saveValidation(token, result.description, filename, hash, result.species, result.breed, result.colors, result.size);
 
       await stream.writeSSE({
         event: "complete",
