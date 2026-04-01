@@ -15,7 +15,7 @@ MascotitaIA conecta mascotas perdidas con avistamientos reportados por la comuni
 ## ✨ Funcionalidades
 
 - 📸 **Validación de imagen con IA** — Gemini analiza la foto y verifica que sea una mascota real antes de aceptarla
-- 🔍 **Búsqueda por texto o imagen** — Encontrá mascotas por descripción escrita o subiendo una foto
+- 🔍 **Búsqueda por texto o imagen** — Encuentra mascotas por descripción escrita o subiendo una foto
 - 🤖 **Matching inteligente** — Score de coincidencia calculado con embeddings semánticos (70%) y atributos estructurales como especie, raza, color y tamaño (30%)
 - ⚡ **Análisis en tiempo real** — Streaming SSE, la descripción de la IA aparece token a token
 - 🐕 **Soporte para perros y gatos**
